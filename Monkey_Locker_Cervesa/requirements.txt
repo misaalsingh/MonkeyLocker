@@ -7,13 +7,14 @@ psycopg2-binary
 opencv-python-headless
 opencv-contrib-python-headless
 deepface
-dlib
+dlib-bin
 mediapipe
-numpy
+numpy<2
 pandas
 matplotlib
 scipy
 tensorflow
+tf-keras
 python-jose[cryptography]
 passlib[bcrypt]
 httpx
