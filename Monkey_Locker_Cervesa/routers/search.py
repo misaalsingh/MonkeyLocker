@@ -1,15 +1,19 @@
 """Semantic search endpoint.
 
-Accepts a text query, encodes it with CLIP, queries Waldo for nearest
-image embeddings, and returns matching images from Postgres.
+Accepts a text query, sends it to the CLIP worker for encoding,
+queries Waldo for nearest image embeddings, and returns matching
+images from Postgres.
 """
 
 import logging
+import os
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from typing import List, Optional
+
+import httpx
 
 from dependencies.auth import get_current_user
 from models.images import Image
@@ -25,39 +29,20 @@ router = APIRouter()
 storage = StorageService()
 waldo = WaldoClient()
 
-# CLIP text encoder — loaded lazily on first search request
-_clip_model = None
-_clip_tokenizer = None
-
-
-def _get_clip():
-    """Lazy-load CLIP model for text encoding."""
-    global _clip_model, _clip_tokenizer
-    if _clip_model is None:
-        import open_clip
-        import torch
-
-        log.info("Loading CLIP text encoder (ViT-B-32)...")
-        model, _, _ = open_clip.create_model_and_transforms(
-            "ViT-B-32", pretrained="openai"
-        )
-        model.eval()
-        _clip_model = model
-        _clip_tokenizer = open_clip.get_tokenizer("ViT-B-32")
-        log.info("CLIP text encoder loaded")
-    return _clip_model, _clip_tokenizer
+CLIP_WORKER_URL = os.getenv(
+    "CLIP_WORKER_URL", "http://clip-worker.monkeylocker.svc.cluster.local:8080"
+)
 
 
 def _encode_text(query: str) -> list[float]:
-    """Encode a text query into a CLIP embedding vector."""
-    import torch
-
-    model, tokenizer = _get_clip()
-    tokens = tokenizer([query])
-    with torch.no_grad():
-        embedding = model.encode_text(tokens)
-        embedding = embedding / embedding.norm(dim=-1, keepdim=True)
-    return embedding.squeeze().tolist()
+    """Encode a text query by calling the CLIP worker's HTTP endpoint."""
+    resp = httpx.post(
+        f"{CLIP_WORKER_URL}/encode-text",
+        json={"text": query},
+        timeout=30.0,
+    )
+    resp.raise_for_status()
+    return resp.json()["vector"]
 
 
 # --- Request/Response schemas ---
@@ -113,9 +98,15 @@ def semantic_search(
     if not waldo.available:
         raise HTTPException(status_code=503, detail="Search is temporarily unavailable")
 
-    # Encode query text with CLIP
+    # Encode query text via CLIP worker
     try:
         query_vector = _encode_text(body.query)
+    except httpx.HTTPStatusError:
+        log.exception("CLIP worker returned an error")
+        raise HTTPException(status_code=500, detail="Failed to process search query")
+    except httpx.ConnectError:
+        log.error("Cannot reach CLIP worker at %s", CLIP_WORKER_URL)
+        raise HTTPException(status_code=503, detail="Search encoding service unavailable")
     except Exception:
         log.exception("CLIP text encoding failed")
         raise HTTPException(status_code=500, detail="Failed to process search query")
