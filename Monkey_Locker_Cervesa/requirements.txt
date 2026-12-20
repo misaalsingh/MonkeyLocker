@@ -21,3 +21,11 @@ pydantic
 boto3
 python-dotenv
 botocore
+redis
+grpcio
+open-clip-torch
+torch
+
+# Test dependencies
+pytest>=7.4.0
+pytest-cov>=4.1.0

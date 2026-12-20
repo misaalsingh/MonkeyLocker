@@ -10,11 +10,13 @@ from dependencies.auth import get_current_user
 from dependencies.context import get_client_info
 from services.event_logger import EventLogger
 from services.storage import StorageService
+from services.redis_client import RedisClient
 from models.users import User
 
 router = APIRouter()
 event_logger = EventLogger()
 storage = StorageService()
+redis_client = RedisClient()
 
 
 def _serialize(img: Image) -> dict:
@@ -77,6 +79,13 @@ async def upload_image(
         user_id=current_user.id,
         event_metadata={"room_id": room_id, "image_id": img.id},
         **client_info
+    )
+
+    # Push CLIP embedding job to Redis (async, non-blocking — degrades gracefully)
+    redis_client.push_embedding_job(
+        image_id=img.id,
+        file_path=filename,
+        room_id=str(room_id),
     )
 
     return _serialize(img)
