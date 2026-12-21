@@ -9,7 +9,7 @@ opencv-contrib-python-headless
 deepface
 dlib-bin
 mediapipe
-numpy<2
+numpy
 pandas
 matplotlib
 scipy
