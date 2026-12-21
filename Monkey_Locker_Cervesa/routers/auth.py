@@ -1,3 +1,5 @@
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Request, Header
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
@@ -11,6 +13,8 @@ from services.event_logger import EventLogger
 from models.users import User
 
 router = APIRouter()
+
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
 
 # Initialize services
 auth_service = AuthService()
@@ -284,7 +288,7 @@ async def google_callback(
         )
         
         # Redirect to frontend with token
-        frontend_url = f"http://localhost:3000/auth/callback?token={token}"
+        frontend_url = f"{FRONTEND_URL}/auth/callback?token={token}"
         return RedirectResponse(url=frontend_url)
     
     except Exception as e:
@@ -297,7 +301,7 @@ async def google_callback(
             **client_info
         )
     
-        frontend_url = f"http://localhost:3000/auth/error?message={str(e)}"
+        frontend_url = f"{FRONTEND_URL}/auth/error?message={str(e)}"
         return RedirectResponse(url=frontend_url)
 
 
